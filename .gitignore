@@ -1,0 +1,12 @@
+# Private: logins, payments typed in by users, and secrets
+dashboard/users.csv
+dashboard/users.tmp
+data/added_*.csv
+.streamlit/secrets.toml
+
+# Made by tools on this computer
+.venv/
+__pycache__/
+.pytest_cache/
+.claude/
+*.zip

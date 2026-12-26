@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<!-- The 3D view. khoj/scenes.py decides what is in each scene. This file turns
+     the points and draws them on a flat canvas. No 3D library is used. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Khoj 3D view</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    background: #0b3b2f; color: #ffffff; display: flex; flex-direction: column;
+    font: 16px "Source Sans 3", "Source Sans Pro", "Segoe UI", sans-serif;
+    height: 100vh; margin: 0; overflow: hidden;
+  }
+  nav, .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav { border-bottom: 1px solid #1d5a49; padding: 12px 16px; }
+  button {
+    background: transparent; border: 1px solid #4d8673; border-radius: 999px;
+    color: #ffffff; cursor: pointer; font: inherit; font-size: 14px; padding: 6px 14px;
+  }
+  button:hover { background: #14604a; }
+  button:focus-visible, canvas:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+  button[aria-pressed="true"] { background: #d9a93f; border-color: #d9a93f; color: #0b3b2f; }
+  .stage { flex: 1; min-height: 0; position: relative; }
+  canvas {
+    cursor: grab; display: block; height: 100%; left: 0; position: absolute; top: 0;
+    touch-action: pan-y; width: 100%;
+  }
+  footer {
+    align-items: end; background: #0b4d3c; border-top: 3px solid #c9973a; display: flex;
+    gap: 12px 32px; justify-content: space-between; padding: 14px 16px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { line-height: 1.4; margin: 0; max-width: 90ch; }
+  #found { color: #f4dfb4; margin-top: 6px; }
+  .side { display: flex; flex: none; flex-direction: column; gap: 10px; }
+  #legend { color: #cfe3da; display: flex; flex-direction: column; font-size: 14px; gap: 4px; }
+  #legend i { border-radius: 50%; display: inline-block; height: 11px; margin-right: 8px; width: 11px; }
+  #legend i.square { border-radius: 2px; }
+  @media (max-width: 640px) {
+    nav { gap: 6px; padding: 8px; }
+    button { font-size: 13px; padding: 5px 10px; }
+    footer { flex-direction: column; align-items: stretch; padding: 10px 12px; }
+    p { font-size: 14px; }
+    #legend { flex-flow: row wrap; gap: 2px 14px; }
+  }
+</style>
+</head>
+<body>
+<nav id="chapters" aria-label="Scenes"></nav>
+<div class="stage">
+  <canvas id="canvas" tabindex="0" role="img"
+          aria-label="Turning 3D scene. Drag, or use the left and right arrow keys, to turn it."></canvas>
+</div>
+<footer>
+  <div>
+    <h1 id="title"></h1>
+    <p id="text"></p>
+    <p id="found"></p>
+  </div>
+  <div class="side">
+    <div id="legend"></div>
+    <div class="controls">
+      <button id="play"></button>
+      <button id="tour">Auto tour</button>
+    </div>
+  </div>
+</footer>
+
+<script>
+const SCENES = /*SCENES*/[];
+const COLOURS = {account: "#9fd8c0", suspect: "#f0bd4f", device: "#8cc4ff", bad: "#ff7a6b",
+                 high: "#ff7a6b", medium: "#f0bd4f", low: "#9fd8c0"};
+const STEP_SECONDS = 1.3;    // how long the money takes for one step
+const SCENE_SECONDS = 14;    // how long the tour stays on one scene
+const CAMERA_DISTANCE = 4;   // smaller = stronger perspective
+const FLOOR = -1.05;
+
+const canvas = document.getElementById("canvas");
+const pen = canvas.getContext("2d");
+const byId = id => document.getElementById(id);
+
+let playing = true;           // every scene starts by itself; Pause stops it
+let touring = SCENES.length > 1;
+let current = 0;             // which scene is shown
+let time = 0;                // seconds since this scene started
+let turn = 0.6, tilt = 0.4;  // the viewing angle, in radians
+let drag = null;             // last pointer position while dragging
+let mouse = null;            // where the pointer is, for showing a name
+let width = 0, height = 0, size = 0;
+
+// --- From 3D to the flat screen --------------------------------------------
+// 1. Turn the point around the upright axis. 2. Tilt it towards us.
+// 3. Perspective: things further away (larger z) are drawn smaller.
+function project(point) {
+  const x = point.x * Math.cos(turn) - point.z * Math.sin(turn);
+  const z1 = point.x * Math.sin(turn) + point.z * Math.cos(turn);
+  const y = point.y * Math.cos(tilt) + z1 * Math.sin(tilt);
+  const z = z1 * Math.cos(tilt) - point.y * Math.sin(tilt);
+  const scale = CAMERA_DISTANCE / (CAMERA_DISTANCE + z);
+  return {x: width / 2 + x * size * scale, y: height * 0.46 - y * size * scale, z, scale};
+}
+
+function between(a, b, part) {
+  return {x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, z: a.z + (b.z - a.z) * part};
+}
+
+// --- Drawing ---------------------------------------------------------------
+function line(a, b, colour, thickness, alpha) {
+  pen.globalAlpha = alpha;
+  pen.strokeStyle = colour;
+  pen.lineWidth = thickness;
+  pen.beginPath();
+  pen.moveTo(a.x, a.y);
+  pen.lineTo(b.x, b.y);
+  pen.stroke();
+  pen.globalAlpha = 1;
+}
+
+function drawFloor() {
+  for (const radius of [0.35, 0.7, 1]) {
+    let last = null;
+    for (let i = 0; i <= 48; i++) {
+      const angle = i / 48 * 2 * Math.PI;
+      const place = project({x: radius * Math.cos(angle), y: FLOOR, z: radius * Math.sin(angle)});
+      if (last) line(last, place, "#4d8673", 1, 0.35);
+      last = place;
+    }
+  }
+}
+
+function drawLinks(scene, labels) {
+  const steps = 1 + Math.max(-1, ...scene.links.map(link => link.step ?? -1));
+  // One extra step at the end, so that the finished picture stays for a moment.
+  const progress = (time / STEP_SECONDS) % (steps + 1);
+  scene.links.forEach((link, i) => {
+    const from = scene.points[link.from], to = scene.points[link.to];
+    const start = project(from), end = project(to);
+    let part;                                 // how far along the link the dot is
+    if (link.step === null) part = (time * 0.35 + i * 0.37) % 1;
+    else part = Math.min(1, Math.max(0, progress - link.step));
+
+    line(start, end, "#9fd8c0", 1, 0.3);      // the whole link, faint
+    if (part <= 0) return;
+    const dot = project(between(from, to, part));
+    if (link.step !== null) line(start, dot, "#f0bd4f", 2, 0.85);
+    if (part < 1) {
+      ball(dot, 4 * dot.scale, "#ffffff");
+      // Amounts are readable only while a few payments move at once.
+      const together = scene.links.filter(other => other.step === link.step).length;
+      if (link.label && together <= 3) labels.push({at: dot, text: link.label, gap: 8});
+    }
+  });
+}
+
+function ball(at, radius, colour) {
+  // A light spot near the top left makes a flat circle look round.
+  const shade = pen.createRadialGradient(at.x - radius / 3, at.y - radius / 3, radius / 8,
+                                         at.x, at.y, radius);
+  shade.addColorStop(0, "#ffffff");
+  shade.addColorStop(0.35, colour);
+  shade.addColorStop(1, colour);
+  pen.fillStyle = shade;
+  pen.beginPath();
+  pen.arc(at.x, at.y, radius, 0, 2 * Math.PI);
+  pen.fill();
+}
+
+function drawPoint(point, at, isSmall) {
+  const colour = COLOURS[point.kind];
+  const radius = (isSmall ? 6 : point.kind === "account" ? 8 : 11) * at.scale;
+  if (point.bar) {
+    const foot = project({x: point.x, y: FLOOR, z: point.z});
+    pen.lineCap = "round";
+    line(foot, at, colour, 16 * at.scale, 0.55);
+    pen.lineCap = "butt";
+  }
+  if (point.kind === "bad") {                 // a slow warning pulse
+    pen.globalAlpha = 0.25;
+    ball(at, radius * (1.8 + 0.4 * Math.sin(time * 3)), colour);
+    pen.globalAlpha = 1;
+  }
+  if (point.kind === "device") {              // square, so colour is not the only clue
+    pen.fillStyle = colour;
+    pen.fillRect(at.x - radius, at.y - radius, 2 * radius, 2 * radius);
+  } else {
+    ball(at, radius, colour);
+  }
+  return radius;
+}
+
+// Write the labels nearest to us first, and skip any that would cover another.
+function drawLabels(labels) {
+  const used = [];
+  pen.font = (width < 640 ? 12 : 14) + 'px "Source Sans 3", "Segoe UI", sans-serif';
+  pen.textAlign = "center";
+  labels.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || a.at.z - b.at.z);
+  for (const {at, text, gap} of labels) {
+    const w = pen.measureText(text).width + 8, h = 18;
+    const x = Math.min(width - w / 2, Math.max(w / 2, at.x));   // stay on the canvas
+    const top = Math.max(2, at.y - gap - h);
+    const box = {left: x - w / 2, right: x + w / 2, top, bottom: top + h};
+    if (used.some(o => box.left < o.right && box.right > o.left
+                       && box.top < o.bottom && box.bottom > o.top)) continue;
+    used.push(box);
+    pen.fillStyle = "rgba(11, 59, 47, 0.8)";
+    pen.fillRect(box.left, box.top, w, h);
+    pen.fillStyle = "#ffffff";
+    pen.fillText(text, x, box.bottom - 5);
+  }
+}
+
+function draw() {
+  const scene = SCENES[current];
+  const labels = [];
+  pen.clearRect(0, 0, width, height);
+  drawFloor();
+  drawLinks(scene, labels);
+
+  const placed = scene.points.map(point => ({point, at: project(point)}));
+  placed.sort((a, b) => b.at.z - a.at.z);     // furthest first, so near ones cover them
+  let nearest = null, distance = 18;          // the ball under the pointer, if any
+  for (const {point, at} of placed) {
+    const radius = drawPoint(point, at, scene.points.length > 45);
+    if (point.label) labels.push({at, text: point.label, gap: radius + 4});
+    if (mouse) {
+      const away = Math.hypot(at.x - mouse.x, at.y - mouse.y);
+      if (away < distance) { distance = away; nearest = {at, text: point.name, gap: radius + 4, first: true}; }
+    }
+  }
+  if (nearest) labels.push(nearest);
+  drawLabels(labels);
+}
+
+// --- Choosing a scene ------------------------------------------------------
+function show(index) {
+  current = index;
+  const scene = SCENES[current];
+  // A paused scene is shown finished instead of empty.
+  time = playing ? 0 : (0.5 + 1 + Math.max(-1, ...scene.links.map(l => l.step ?? -1))) * STEP_SECONDS;
+  byId("title").textContent = scene.title;
+  byId("text").textContent = scene.text;
+  byId("found").textContent = "How Khoj does it: " + scene.foundWith + ".";
+  byId("legend").replaceChildren(...Object.entries(scene.legend).map(([kind, meaning]) => {
+    const row = document.createElement("div"), mark = document.createElement("i");
+    mark.style.background = COLOURS[kind];
+    if (kind === "device") mark.className = "square";
+    row.append(mark, meaning);
+    return row;
+  }));
+  refreshButtons();
+}
+
+function refreshButtons() {
+  [...byId("chapters").children].forEach((button, i) =>
+    button.setAttribute("aria-pressed", i === current));
+  byId("play").textContent = playing ? "Pause" : "Play animation";
+  byId("play").setAttribute("aria-pressed", !playing);   // gold while there is something to start
+  byId("tour").setAttribute("aria-pressed", touring);
+}
+
+// A page with a single scene has nothing to choose from.
+byId("chapters").hidden = byId("tour").hidden = SCENES.length === 1;
+SCENES.forEach((scene, i) => {
+  const button = document.createElement("button");
+  button.textContent = scene.title;
+  button.onclick = () => { touring = false; show(i); };
+  byId("chapters").append(button);
+});
+byId("play").onclick = () => { playing = !playing; refreshButtons(); };
+byId("tour").onclick = () => {
+  touring = !touring;
+  if (touring) { playing = true; time = 0; }
+  refreshButtons();
+};
+
+// --- Turning it by hand ----------------------------------------------------
+canvas.onpointerdown = event => {
+  drag = {x: event.clientX, y: event.clientY};
+  canvas.setPointerCapture(event.pointerId);
+};
+canvas.onpointermove = event => {
+  const box = canvas.getBoundingClientRect();
+  mouse = {x: event.clientX - box.left, y: event.clientY - box.top};
+  if (!drag) return;
+  turn += (event.clientX - drag.x) * 0.008;
+  tilt = Math.min(1.4, Math.max(-0.2, tilt + (event.clientY - drag.y) * 0.008));
+  drag = {x: event.clientX, y: event.clientY};
+};
+canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+canvas.onpointerleave = () => { mouse = null; };
+canvas.onkeydown = event => {
+  if (event.key === "ArrowLeft") turn -= 0.15;
+  else if (event.key === "ArrowRight") turn += 0.15;
+  else return;
+  event.preventDefault();
+};
+
+// --- Running ---------------------------------------------------------------
+new ResizeObserver(() => {
+  const sharpness = window.devicePixelRatio || 1;   // extra pixels on sharp screens
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  size = Math.min(width / 2.9, height / 3.2);
+  canvas.width = width * sharpness;
+  canvas.height = height * sharpness;
+  pen.setTransform(sharpness, 0, 0, sharpness, 0, 0);
+  draw();
+}).observe(canvas);
+
+let before = performance.now();
+function frame(now) {
+  const seconds = Math.min(0.1, (now - before) / 1000);  // no jump after a hidden tab
+  before = now;
+  if (playing) {
+    time += seconds;
+    if (!drag) turn += seconds * 0.2;
+    if (touring && time > SCENE_SECONDS) show((current + 1) % SCENES.length);
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+show(0);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

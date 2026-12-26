@@ -1,0 +1,3 @@
+# Only for tests and benchmark plots. The engine and CLI need neither.
+pytest
+matplotlib
