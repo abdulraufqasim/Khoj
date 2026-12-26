@@ -1,3 +1,0 @@
-# Only for the optional dashboard. The theme button needs this exact version,
-# because it works through Streamlit's own menu.
-streamlit==1.69.0

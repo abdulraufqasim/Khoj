@@ -24,14 +24,15 @@ More detail: [complexity analysis](docs/COMPLEXITY.md) and
 
 You need Python 3.10 or newer. We have run it on Python 3.15.1 on Windows 11 only.
 
-The engine works without installing anything. The packages below are only for the
-tests and the benchmark plots. Run these from the project folder.
+The CLI engine works without installing anything. The web dashboard uses FastAPI
+and PostgreSQL. Install `requirements-dev.txt` to run tests and benchmarks too.
+Run these from the project folder.
 
 **Windows (PowerShell)**
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest
 ```
 
@@ -39,7 +40,7 @@ python -m venv .venv
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
@@ -63,21 +64,23 @@ python -m khoj.cli benchmark
 - `trace` also accepts `--since 2026-01-29T19:09:16`, to ignore earlier transfers.
   Reports show when each pattern began.
 - `add` records one payment, checks every account again and prints only what is new.
-  `remove-added` undoes all added payments. See [Adding payments](#adding-payments).
+  `remove-added` undoes payments added to the local CSV data folder. Dashboard-added
+  payments are stored in PostgreSQL and removed from the dashboard. See
+  [Adding payments](#adding-payments).
 - Every account belongs to one of eight banks: HBL, UBL, MCB Bank, Meezan Bank, Allied
   Bank, Bank Alfalah, National Bank or Faysal Bank. `search` and `add` need the bank too.
   Only the names are real. We hand them out in turn, and no detector uses them.
 - `benchmark` takes one to two minutes and saves to `benchmarks/results/`.
 
-## Dashboard (optional)
+## Web dashboard
 
-The dashboard has a banking look and a menu with four sections:
+The dashboard is a FastAPI web app with a banking look and a menu with four sections:
 
 | Section | Pages |
 |---|---|
 | Monitoring | Ranked accounts, Rings, Money trail, Account search, 3D view |
 | Payments | New payment, Test accounts |
-| Admin panel | Manage logins, Data folder |
+| Admin panel | Manage logins, Data source |
 | Settings | My account (change your own password) |
 
 On phones and small tablets the menu becomes a row of buttons at the top.
@@ -85,8 +88,7 @@ On phones and small tablets the menu becomes a row of buttons at the top.
 **GitHub** and **LinkedIn** buttons for each listed team member are at the bottom of every page and below the sign-in
 form.
 
-The **Dark theme** button is next to **Sign out**. At first the dashboard follows your
-computer's setting, and afterwards your browser remembers your choice.
+The **Dark theme** button is next to **Sign out**. Your browser remembers your choice.
 
 **3D view** is an animated tour in eight scenes: payments, a loop, a mule account,
 linked accounts, the blacklist, the risk score, a money trail and account search. Each
@@ -94,19 +96,20 @@ scene is drawn from the current results and names the data structure behind it. 
 scenes also play on their own pages, where they follow what you choose: another loop,
 another account, more hops. They start by themselves. Press **Pause** to stop one.
 
-The dashboard needs Streamlit, which nothing else in the project uses. It
-calls the same engine as the CLI and has no detection logic of its own.
+The web app calls the same engine as the CLI and has no detection logic of its own.
+It uses PostgreSQL for logins and payments added from the dashboard. The bundled
+synthetic data is read-only.
 
 ```
-python -m pip install -r dashboard/requirements.txt
-python -m khoj.cli generate --out data/
-python -m streamlit run dashboard/app.py --server.address localhost
+python -m pip install -r requirements.txt
+$env:DATABASE_URL = "your PostgreSQL connection string"
+$env:SESSION_SECRET = "a private value at least 32 characters long"
+$env:SETUP_CODE = "a separate private setup code"
+python -m uvicorn app:app --reload
 ```
 
-It opens in your browser. `--server.address localhost` means that only your own computer can
-reach it. To put it online, follow [docs/DEPLOY.md](docs/DEPLOY.md). Its usage
-reporting is switched off in `.streamlit/config.toml`. Without Streamlit, `pytest`
-skips the dashboard tests.
+It opens at `http://127.0.0.1:8000`. To deploy on Vercel with Neon PostgreSQL,
+follow [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ### Signing in
 
@@ -121,7 +124,7 @@ create the admin account. The admin adds and removes everyone else's login on th
 | Change their own password | Yes | Yes |
 | Remove added payments | Yes | No |
 | Use the 25 test accounts | Yes | No |
-| Change the data folder | Yes | No |
+| View the bundled data source | Yes | No |
 | Add and remove logins, set limits, reset employee passwords | Yes | No |
 
 **Account limits.** For each employee the admin picks a first account number and how many
@@ -135,12 +138,13 @@ employee's next click.
   names the other accounts in that pattern.
 - A money trail shows a payment only if one side of it is the employee's account.
 
-Users are saved in `dashboard/users.csv` with hashed passwords, never the passwords
-themselves. Do not share that file. If the only admin forgets their password, delete the
-file and create the users again.
+User password hashes and account limits are stored in PostgreSQL, never plain-text
+passwords. Keep the database connection string private. If the only admin forgets
+their password, an admin can reset an employee's password; set up database recovery
+before using the dashboard for anything important.
 
-The login protects the dashboard page only. Anyone who can open the project folder can
-still use the command line or edit the files.
+The login controls dashboard access. The CLI remains available to anyone who has
+the project files.
 
 ## Adding payments
 
@@ -155,10 +159,10 @@ On the dashboard's **New payment** page:
 4. Press **Add payments and check all accounts**. The page shows each account with
    something new, its old and new score, and the reason.
 
-Added payments go into `added_transactions.csv` and `added_accounts.csv` in the data
-folder. The generated files never change. `evaluate` ignores added payments, because
-the answer key knows nothing about them. Running `generate` again keeps them, so use
-`remove-added` first for a clean start.
+Added payments and any newly created accounts are stored in PostgreSQL. The bundled
+CSV files never change. `evaluate` ignores dashboard-added payments, because the
+answer key knows nothing about them. The CLI's `remove-added` command only removes
+payments from its local CSV data folder; remove dashboard payments from the dashboard.
 
 ### 25 ready-made test accounts
 
@@ -381,14 +385,11 @@ The complete `analyze` command took about 3.2 seconds. Loading is the slowest pa
   only the accounts involved.
 - **The login is a classroom version.** It does not limit wrong guesses, and refreshing
   the browser signs you out. A real bank would need much more.
-- **One person at a time.** Two people adding payments to the same folder at the same
-  moment could get the same transaction ID.
+- **Dashboard data uses PostgreSQL.** The bundled synthetic data remains read-only;
+  the web dashboard does not switch to arbitrary server folders.
 
 - **Data made before banks were added must be generated again.** `accounts.csv` now has a
   `bank` column, and Khoj says so if it is missing.
-- **The theme button depends on Streamlit's own menu.** We tested it with version 1.69.0
-  only.
-
 ## Ethics
 
 - All data is synthetic. No real customer or banking data is used, and identifiers
@@ -404,8 +405,10 @@ khoj/detectors/    loops, shared identity, funnels, blacklist
 khoj/              generator, loader, added payments, test accounts, users,
                    scoring, tracing, evaluation, report, CLI
 benchmarks/        naive versions, benchmark runner, plots, threshold tuning
-dashboard/         optional Streamlit app
+dashboard/         web UI, logos and 3D scene viewer
+app.py             Vercel FastAPI entry point
+docs/DEPLOY.md     Vercel and Neon deployment
 tests/             pytest suite
 docs/              complexity analysis, viva guide, benchmark results
-data/              generated CSV files, and any payments you add
+data/              generated CSV files and local CLI-added payments
 ```

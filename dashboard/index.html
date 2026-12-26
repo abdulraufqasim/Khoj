@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Khoj Payment Monitor</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="web.css">
+  <script src="web.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <aside class="sidebar" aria-label="Dashboard sidebar">
+      <a class="brand" href="#" data-page="Ranked accounts" aria-label="Khoj home">
+        <img src="logo_with_name.svg" width="168" height="64" alt="Khoj">
+      </a>
+      <div class="sidebar-caption">Payment monitor</div>
+      <nav id="navigation" class="navigation" aria-label="Main navigation"></nav>
+      <div class="sidebar-bottom">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark theme">Dark theme</button>
+        <p class="sidebar-note">Synthetic data only</p>
+      </div>
+    </aside>
+    <main class="main-column">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">KHOJ PAYMENT MONITOR</p>
+          <div id="user-context" class="user-context"></div>
+        </div>
+        <button id="logout" class="button button-quiet" type="button" hidden>Sign out</button>
+      </header>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="content" class="content" aria-live="polite" aria-busy="false"></section>
+      <footer class="footer">
+        <p class="disclaimer">Flags are leads for human review, not proof of fraud.</p>
+        <div class="team-links" aria-label="Khoj team">
+          <a href="https://github.com/taha-git-10" target="_blank" rel="noopener noreferrer">Taha Imran</a>
+          <a href="https://www.linkedin.com/in/taha-imran-1411b5285" target="_blank" rel="noopener noreferrer" aria-label="Taha Imran on LinkedIn">LinkedIn</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/abdulraufqasim" target="_blank" rel="noopener noreferrer">Abdul Rauf</a>
+          <a href="https://www.linkedin.com/in/abdul-rauf-qasim-392671252" target="_blank" rel="noopener noreferrer" aria-label="Abdul Rauf on LinkedIn">LinkedIn</a>
+        </div>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,3 +1,4 @@
-# Only for tests and benchmark plots. The engine and CLI need neither.
-pytest
-matplotlib
+# Runtime dependencies for the Vercel app and local server.
+fastapi
+psycopg[binary]
+uvicorn

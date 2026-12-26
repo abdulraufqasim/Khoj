@@ -548,18 +548,16 @@ measuring shows at what size the better algorithm starts to win.
 
 ## 19. Dashboard
 
-`dashboard/app.py`, `dashboard/style.css`, `dashboard/theme_toggle.js`,
-`.streamlit/config.toml`
+`app.py`, `khoj/web.py`, `khoj/web_store.py`, `dashboard/web.js`
 
 **In simple words.** After signing in, a web page whose menu has four sections: monitoring,
 payments, admin panel and settings. It asks the engine for results and draws them.
 
-**Why this and not something else.** Streamlit builds a page from plain Python. We
-write HTML only for the sign-in panel, the banner, the number cards and the 3D view. The green and gold colours are
-settings in `config.toml`, and `style.css` styles what the settings cannot. Its media
-queries change the layout by screen width: up to 1000 pixels the form has two fields in
-a row, and up to 640 pixels (a phone) it has one. The side menu also turns into a row
-of buttons on narrow screens. Both change the same value, so they always agree.
+**Why this and not something else.** FastAPI exposes the existing Python engine to a
+browser UI and is detected by Vercel from the root `app.py` and `requirements.txt`.
+The browser uses ordinary HTTP requests; the dashboard does not require a
+long-running application server. Neon PostgreSQL stores logins and added
+payments, while the original synthetic CSV files stay read-only.
 
 **Worked example.** Choosing HBL and typing `ACC0001` in Account search calls
 `autocomplete` on HBL's trie.
@@ -569,20 +567,13 @@ the graph.
 **Likely questions**
 
 1. *Does the dashboard detect anything itself?* No. It calls `run_detectors`,
-   `score_accounts`, `top_k` and `trace_money`, exactly like the CLI. A test checks
-   that both show the same ranking.
-2. *Why is there a cache?* Streamlit runs the whole file again after every click.
-   The cache keeps the analysis until a data file changes.
-3. *Where does the Trie pay off?* Here. It is built once and then used for every
-   search, unlike in the CLI, where it is built for a single search. An employee with an
-   account limit gets smaller tries, built again at each click.
-4. *How does the dark theme work?* `config.toml` has a light and a dark set of colours, and
-   in `style.css` `light-dark(a, b)` means a in light and b in dark. Streamlit can only
-   switch from its own menu, so our button in `theme_toggle.js` opens that menu unseen,
-   presses Light or Dark and closes it. The page is not reloaded, so you stay signed in.
-5. *How are page changes made smooth?* Each page sits in a container named after it. A new
-   page means a new CSS class, and that starts a 0.35 second fade. If the computer asks
-   for less motion, the page fades but does not move.
+   `score_accounts`, `top_k` and `trace_money`, exactly like the CLI.
+2. *Where does the Trie pay off?* The account search builds one Trie per bank.
+   Employees get tries containing only the accounts in their allowed range.
+3. *How are sessions protected?* The server signs an expiring, HTTP-only cookie.
+   Passwords are stored as salted PBKDF2 hashes in PostgreSQL.
+4. *Why is the original data read-only?* Vercel function files are not durable
+   storage. User records and added payments belong in PostgreSQL instead.
 
 ---
 
@@ -602,13 +593,13 @@ A 45,125. The loop is now closed, so A, B and C each go from score 0 to 40.
 
 **Likely questions**
 
-1. *Why separate files for added payments?* The generated files stay the same, so our
-   README results can be repeated. Deleting two files undoes everything.
+1. *Why separate files for CLI-added payments?* The generated files stay the same, so our
+   README results can be repeated. Dashboard-added payments use PostgreSQL instead.
 2. *How do you know what is new?* We put every old account and reason in a HashTable.
    A flag whose account and reason are not in it is new. If a funnel grows, its reason
    changes, so it is shown again.
-3. *What if one payment in a group is wrong?* Nothing is saved. We check all of them,
-   with the loader's own rules, before writing the first line.
+3. *What if one payment in a group is wrong?* Nothing is saved. We check all of them
+   with the loader's own rules first, then commit the dashboard's batch atomically.
 4. *Why do 13 of the 25 test accounts have no flag?* A detector that flags everyone is
    useless, so we also check that it stays quiet. The people who paid the mule may be
    victims, and Khoj does not flag them.
@@ -620,9 +611,9 @@ A 45,125. The loop is now closed, so A, B and C each go from score 0 to 40.
 
 ## 21. Users and permissions
 
-`khoj/users.py`, and the "Signing in" part of `dashboard/app.py`
+`khoj/users.py`, `khoj/web_store.py`, and the authentication routes in `khoj/web.py`
 
-**In simple words.** Users are rows in a CSV file, loaded into our HashTable by name.
+**In simple words.** Users are rows in PostgreSQL, loaded by name.
 Each has a role, and the role decides which actions are allowed. An employee can also
 have a limit: a first account number and how many accounts they may check.
 
@@ -644,8 +635,8 @@ ACC000101 to ACC000200, because 200 - 101 = 99 is below 100, but 201 - 101 = 100
    which nobody notices. Someone guessing millions of passwords pays that every time.
 3. *Is our HashTable's hash the same thing?* No. That one is fast and only spreads keys
    over buckets. A password hash must be slow and impossible to reverse.
-4. *What if an admin removes someone who is signed in?* The file is read again at every
-   click, so they are out at their next click.
+4. *What if an admin removes someone who is signed in?* The database is checked on each
+   request, so the removed user is out on their next request.
 5. *Why analyse all the data if an employee sees only a part?* Suppose A, B and C form a
    loop and the employee may only see A. Without B's payments there is no loop to find.
    So we analyse everything first and hide results afterwards, in `LimitedAnalysis`.

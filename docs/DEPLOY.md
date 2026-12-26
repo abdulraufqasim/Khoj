@@ -1,45 +1,73 @@
-# Putting the dashboard online
+# Deploying Khoj on Vercel
 
-These steps use Streamlit Community Cloud, which is free. It copies the project from
-GitHub and runs it. You need a GitHub account.
+The dashboard is a FastAPI web app. The Python engine and the read-only synthetic
+CSV files are deployed with it. User accounts, added accounts, and added payments
+are stored in PostgreSQL; Vercel's local filesystem is not used for persistent
+data.
 
-## 1. Put the project on GitHub
+## 1. Create a Neon database
 
-Use GitHub Desktop. Do not drag the files onto the GitHub website: that ignores
-`.gitignore` and could upload your logins.
+1. Create a PostgreSQL project at [Neon](https://neon.tech/).
+2. Copy its pooled connection string. Keep it private.
 
-1. Install GitHub Desktop and sign in.
-2. Choose **File > Add local repository** and pick the project folder. It offers to
-   create a repository there. Accept.
-3. Look through the list of files. `dashboard/users.csv` must **not** be in it.
-   `data/transactions.csv`, `data/accounts.csv` and `data/blacklist.csv` must be.
-4. Commit, then choose **Publish repository** and keep it private.
+The app creates its tables the first time it connects. No manual SQL migration is
+needed.
 
-## 2. Start it on Streamlit Community Cloud
+## 2. Import the GitHub repository
 
-1. Open https://share.streamlit.io, sign in with GitHub and choose to create an app.
-2. Pick your repository and set the main file to `dashboard/app.py`.
-3. Open **Advanced settings**. Choose the newest Python version offered.
-4. In **Secrets**, write one line with a long code of your own:
+1. In Vercel, choose **Add New → Project** and import
+   `abdulraufqasim/Khoj`.
+2. Use the repository root as the root directory. Vercel should detect the Python
+   app from `app.py` and `requirements.txt`.
+3. Keep the default build settings.
 
-   ```
-   setup_code = "write your own long code here"
-   ```
+## 3. Add environment variables
 
-5. Deploy, and open the address it gives you.
+In **Project Settings → Environment Variables**, add these for Production (and
+Preview if you will use preview deployments):
 
-## 3. Create the admin
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | The Neon pooled PostgreSQL connection string |
+| `SESSION_SECRET` | A private random value with at least 32 characters |
+| `SETUP_CODE` | A separate long, private code used once to create the first admin |
 
-The page asks for the setup code once, then for a name and password. Without the code
-nobody can become the admin. Your logins from your own computer are not copied.
+Generate random values locally, for example in PowerShell:
 
-## Good to know
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-- **Logins and added payments can disappear.** The host does not promise to keep files.
-  After a restart it may begin again from GitHub. You then create the admin again with
-  the same code. For a class demo this is fine. Keeping them would need a database, and
-  this project may not use one.
-- **Sharing.** An app from a private repository is private at first. You choose who can
-  open it in the app's **Share** settings.
-- **Updating.** Commit and push in GitHub Desktop. The online app then updates.
-- **Viva.** Keep a copy on a laptop too, in case the internet fails.
+Run it separately for `SESSION_SECRET` and `SETUP_CODE`. Do not put either value
+in a committed file or share them in a public issue.
+
+## 4. Deploy and create the admin
+
+Deploy the project. Open the Vercel URL, enter `SETUP_CODE`, and create the first
+admin account. The setup code is not the admin password. After setup, remove or
+rotate `SETUP_CODE` in Vercel if you no longer need it, then redeploy.
+
+Vercel can redeploy automatically when changes are pushed to `main`.
+
+## Local development
+
+Install the root requirements, then set the same environment variables in
+PowerShell and start the app:
+
+```powershell
+$env:DATABASE_URL = "your Neon connection string"
+$env:SESSION_SECRET = "a private value at least 32 characters long"
+$env:SETUP_CODE = "a different private setup code"
+python -m uvicorn app:app --reload
+```
+
+Open `http://127.0.0.1:8000`. Never commit real environment values.
+
+## Data and limitations
+
+- The bundled `data/` CSV files are synthetic and read-only. The admin data-source
+  page describes this fixed dataset; Vercel cannot switch to an arbitrary local
+  folder.
+- User accounts and added payments survive deployments because they live in Neon.
+- Keep Neon credentials and the setup code private. Use a strong, unique
+  `SESSION_SECRET`.

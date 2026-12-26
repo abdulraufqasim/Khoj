@@ -1,8 +1,7 @@
-# Private: logins, payments typed in by users, and secrets
+# Private local login records, manually added payments, and secrets
 dashboard/users.csv
 dashboard/users.tmp
 data/added_*.csv
-.streamlit/secrets.toml
 
 # Made by tools on this computer
 .venv/
